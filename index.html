@@ -9,11 +9,22 @@
 <meta property="og:description" content="스팟스는 실행 가능성을 검증한 루트를 지도와 함께 공유하는 데이트·나들이 루트 플랫폼입니다.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://moonsujin0309.github.io/spots/">
-<!-- 방문자 측정(GA4): 아래 G-XXXXXXXXXX 를 실제 측정 ID로 바꾸면 켜집니다. 바꾸기 전까지는 아무 요청도 보내지 않습니다. -->
+<!-- 방문자 측정(GA4): GA_ID에 측정 ID(G-…)를 넣으면 켜진다. 비어 있으면 아무 요청도 보내지 않는다.
+     page_location은 쿼리·해시를 뗀 주소만 넘긴다 — ?u= 에는 루트 내용이, #move= 에는 저장 데이터가 들어 있다.
+     CONTACT_EMAIL은 방침·약관의 문의처. 비어 있으면 '문의처 준비 중'. -->
 <script>
-(function(){var id='G-XXXXXXXXXX';if(id.indexOf('X')>=0)return;
-var s=document.createElement('script');s.async=1;s.src='https://www.googletagmanager.com/gtag/js?id='+id;document.head.appendChild(s);
-window.dataLayer=window.dataLayer||[];window.gtag=function(){dataLayer.push(arguments)};gtag('js',new Date());gtag('config',id);})();
+const GA_ID="", CONTACT_EMAIL="";
+if(/^G-[A-Z0-9]+$/.test(GA_ID)){
+  const s=document.createElement("script"); s.async=true; s.src="https://www.googletagmanager.com/gtag/js?id="+GA_ID; document.head.appendChild(s);
+  window.dataLayer=window.dataLayer||[]; window.gtag=function(){dataLayer.push(arguments)};
+  /* 자동 page_view를 끄고 한 번만 직접 보낸다 — 향상된 측정의 '방문 기록 변경' 페이지뷰가
+     replaceState 때 주소(?u=·#move=)를 실어 보낼 여지를 없앤다. GA 설정의 향상된 측정도 끄는 편이 안전 */
+  const loc=location.origin+location.pathname;
+  gtag("js",new Date()); gtag("config",GA_ID,{send_page_view:false,page_location:loc});
+  gtag("event","page_view",{page_location:loc,page_title:document.title});
+}
+/* 이벤트 이름·값에 유저 텍스트(제목·장소명·메모)를 넣지 않는다 */
+function track(name,params){ try{ window.gtag&&window.gtag("event",name,params||{}); }catch(_){} }
 </script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <!-- 지도는 카카오 지도 SDK를 스크립트에서 동적으로 붙인다(JS 키 + 도메인 등록 필요).
@@ -1053,6 +1064,19 @@ button.research:active{transform:translateX(-50%);opacity:.6}
 .pseg button.on{background:var(--accent);color:var(--on-accent);box-shadow:var(--shadow-xs)}
 .pcred{margin-top:8px;text-align:left}.pcred summary{cursor:pointer;text-align:center}.pcred ul{margin:8px 0 0;padding-left:16px;font-size:11px;line-height:1.5;word-break:break-all}.pcred a{color:inherit;text-decoration:underline}
 .pfoot{margin:16px 24px 0;font-size:12px;color:var(--dim);line-height:1.7;text-align:center}
+.pmi.wrap{flex-wrap:wrap;row-gap:8px}.pmi.wrap .pmt{min-width:max-content}.pmi.wrap .pseg{margin-left:auto}
+#doc h2:focus{outline:none}
+.doclinks{margin-top:6px}.doclinks button{font-size:12px;color:inherit;text-decoration:underline;padding:4px 2px}
+/* 방침·약관 — 네이티브 <dialog>. 바깥(::backdrop)을 눌러도 닫힌다(showDoc) */
+#doc{border:0;padding:0;width:min(560px,calc(100% - 32px));max-height:calc(100dvh - 48px);overflow:auto;
+  border-radius:var(--r-xl);background:var(--card);color:var(--fg);box-shadow:var(--shadow-sm)}
+#doc::backdrop{background:rgba(0,0,0,.5)}
+#doc .dochd{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 20px;background:var(--card);box-shadow:inset 0 -1px 0 var(--border)}
+#doc h2{font-size:17px;margin:0}
+#doc .docbd{padding:4px 20px 20px;font-size:13px;line-height:1.7;color:var(--sub)}
+#doc h3{font-size:14px;color:var(--fg);margin:16px 0 4px}
+#doc p{margin:0}#doc a{color:inherit;text-decoration:underline}
 /* 프로필 카운트 — 트위터처럼 숫자를 눌러 이동 */
 .cnts{display:flex;gap:6px;margin-top:12px}
 .cnt{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;background:var(--chip);
@@ -1224,6 +1248,8 @@ button.research:active{transform:translateX(-50%);opacity:.6}
 <div id="app"></div>
 <div class="tabs" id="tabs"></div>
 <div id="toast"></div>
+<dialog id="doc" aria-labelledby="dochd"></dialog>
+<input type="file" id="movefile" accept=".json,application/json" hidden onchange="importMoveFile(this)">
 
 <script>
 /* ═════ 아이콘 ═════ */
@@ -3159,7 +3185,9 @@ function spanRows(from,to){
   const fresh=addDate(from,-14);
   return EVENTS.filter(e=>eventInRange(e,from,to)).map(e=>{
     const pt=evPt(e), a=pt?nearestArea(pt):{id:"",n:""}, near=mine.has(a.id), isNew=e.start>=fresh;
-    return {e,near,isNew,tag:near?`${a.n} 근처`:isNew?"새로 시작":""};
+    // 목록에서 고른 기간의 첫 실제 운영일을 상세와 코스에 전달한다.
+    const date=e.daysUnknown?"":firstEventDateAfter(e,from);
+    return {e,date,near,isNew,tag:near?`${a.n} 근처`:isNew?"새로 시작":""};
   }).sort((x,y)=>(y.near-x.near)||(y.isNew-x.isNew)||y.e.start.localeCompare(x.e.start));
 }
 const evTime=(e,slot)=>slot?`${slot.start}–${slot.end}`:(e.proTime||"운영시간 확인 필요");
@@ -3179,14 +3207,13 @@ const S={view:"home",routeId:null,placeId:null,listKey:null,
   folders:["가보고 싶어","데이트","친구랑"],   // 저장함 폴더
   folderOf:{},                // routeId → 폴더명
   folderTab:"전체",
-  myRoutes:[],                // 내가 만들거나 리그램한 루트
+  myRoutes:[],editId:null,    // 수정 중에도 원본은 myRoutes에 남는다
   budLo:0,budHi:30,weather:"",ptab:"routes",placeCat:"",placeQ:"",placeN:40,
   eventId:null,eventDate:seoulParts(new Date()).date,eventScope:"week",
   stack:[],scrollMem:{},memos:{},memoEdit:null};
 const iso=()=>`${S.date}T${S.time}:00`;
 /* ═════ 내 루트 저장 · 내보내기 (2026-09-02, 알바 파일럿용) ═════
-   서버가 없어서 publish()가 메모리 ROUTES에만 넣는다 — 새로고침 한 번에 사라진다.
-   친구들에게 시드 루트를 만들게 하려면 최소한 작업 중에 날아가지는 않아야 한다.
+   새 목록을 먼저 기기에 저장하고, 쓰기가 성공했을 때만 화면의 원본을 교체한다.
    ⚠️ 저장은 그 기기 안에만 남는다. 회수는 exportMine()이 한다 — 둘은 역할이 다르다.
    ⚠️ 만들기에서 검색으로 담은 장소(addApiPlace)는 PLACES에 메모리로만 있다.
       루트만 복원하면 stops가 PLACES를 벗어나 렌더가 깨지므로 그 장소들도 같이 저장한다.
@@ -3237,39 +3264,72 @@ function customStops(rs){
   }));
   return out;
 }
-function saveMine(){
+function saveMine(rs=myList()){
   try{
-    const rs=myList(), px={};
-    customStops(rs).forEach(x=>px[x.k]=x.p);
+    const px={};
+    // 카카오 검색으로 받은 좌표는 이 세션 메모리에만 두고 저장에선 뺀다(제약 1)
+    customStops(rs).forEach(x=>px[x.k]=kakaoCoord(x.p)?{...x.p,lat:undefined,lng:undefined}:x.p);
     localStorage.setItem(MKEY,JSON.stringify({v:1,routes:rs,places:px}));
-  }catch(_){}
+    return true;
+  }catch(_){ return false; }
 }
+function newRouteId(){
+  let id;
+  do id="my"+(++myN); while(ROUTES.some(r=>r.id===id));
+  return id;
+}
+function storeRoute(r){
+  const next=myList(), i=next.findIndex(x=>x.id===r.id);
+  if(i<0) next.push(r); else next[i]=r;
+  if(!saveMine(next)){
+    toast("기기에 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해주세요");
+    return false;
+  }
+  if(i<0){ ROUTES.unshift(r); S.myRoutes.push(r.id); }
+  else ROUTES[ROUTES.findIndex(x=>x.id===r.id)]=r;
+  return true;
+}
+function kakaoCoord(p){ return !!(p.kid&&!p.pin&&!p.approx); }
 function loadMine(){
   let d; try{ d=JSON.parse(localStorage.getItem(MKEY)||"null"); }catch(_){ return; }
   if(!d||!Array.isArray(d.routes)) return;
-  Object.entries(d.places||{}).forEach(([k,v])=>{ if(!PLACES[k]) PLACES[k]=v; });
+  /* 카카오 검색 좌표는 저장하지 않는다(제약 1, 2026-11-01). 예전 저장분에 남아 있으면 여기서 떼고
+     지역 중심 + '위치 미확정'으로 연다 — 핀으로 잡으면(pin) 그 좌표는 유저 데이터라 남긴다 */
+  let stripped=0;
+  Object.entries(d.places||{}).forEach(([k,v])=>{
+    if(PLACES[k]||!v||typeof v!=="object") return;
+    if(!Number.isFinite(v.lat)||!Number.isFinite(v.lng)||kakaoCoord(v)){
+      const a=AREAS.find(x=>x.id===v.area); if(!a) return;
+      if(kakaoCoord(v)&&Number.isFinite(v.lat)) stripped=1;
+      v={...v,lat:a.lat,lng:a.lng,approx:1};
+    }
+    PLACES[k]=v; });
   d.routes.forEach(r=>{
     if(!r||!r.id||!Array.isArray(r.stops)||!r.stops.length) return;
     if(ROUTES.some(x=>x.id===r.id)) return;
     if(!r.stops.every(s=>PLACES[s.p])) return;   // 장소가 비면 넣지 않는다 — 화면이 깨진다
     ROUTES.unshift(r); S.myRoutes.push(r.id);
   });
+  if(stripped) saveMine();
 }
 loadMine();
 /* 내보내기 — 친구가 만든 루트를 카톡으로 돌려받는 수단. 공유 시트가 있으면 그쪽으로,
    없거나 취소되면 클립보드로 떨어뜨린다. */
-function copyText(t){
-  const done=ok=>toast(ok?"복사했어요. 카톡에 붙여넣어 보내주세요":"복사하지 못했어요");
-  if(navigator.clipboard&&navigator.clipboard.writeText){
-    navigator.clipboard.writeText(t).then(()=>done(1)).catch(()=>legacyCopy(t,done)); return; }
-  legacyCopy(t,done);
+async function copyText(t,msg){
+  let ok=false;
+  try{
+    if(navigator.clipboard?.writeText){ await navigator.clipboard.writeText(t); ok=true; }
+  }catch(_){}
+  if(!ok) ok=legacyCopy(t);
+  toast(ok?(msg||"복사했어요. 카톡에 붙여넣어 보내주세요"):"복사하지 못했어요");
+  return ok;
 }
-function legacyCopy(t,done){
+function legacyCopy(t){
   const ta=document.createElement("textarea");
   ta.value=t; ta.style.cssText="position:fixed;top:0;left:0;opacity:0";
   document.body.appendChild(ta); ta.focus(); ta.select();
   let ok=false; try{ ok=document.execCommand("copy"); }catch(_){}
-  ta.remove(); done(ok);
+  ta.remove(); return ok;
 }
 function exportMine(){
   const rs=myList();
@@ -3319,10 +3379,12 @@ const memKey=()=>S.view+(S.routeId||"")+(S.placeId||"")+(S.listKey||"");
 function go(v,id){
   S.scrollMem[memKey()]=scrollY;
   S.stack.push({view:S.view,routeId:S.routeId,placeId:S.placeId,listKey:S.listKey});
-  if(v==="route")S.routeId=id; if(v==="place")S.placeId=id; if(v==="author")S.authorId=id;
+  if(v==="route"){ S.routeId=id; const r=ROUTES.find(x=>x.id===id); if(r) track("route_open",routeKind(r)); }
+  if(v==="place")S.placeId=id; if(v==="author")S.authorId=id;
   S.view=v; S.condOpen=false; ANIM=true; render(); scrollTo(0,0);
 }
 function back(){
+  if(S.view==="create"&&(S.editId||S.draft.quoteOf)){ cancelRouteEdit(); return; }
   const p=S.stack.pop();
   if(!p){S.view="home";ANIM=true;render();return;}
   Object.assign(S,p); ANIM=true; render();
@@ -3340,44 +3402,224 @@ function toast(msg){ const t=document.getElementById("toast"); t.textContent=msg
       스팟 목록이 애초에 안 들어간다 ② 공유 시트로 넘길 때 url 필드를 버리고 text만
       가져가는 앱이 있다. → 링크를 본문 안(spotListText 3번째 줄)에 넣고 text 하나로만 보낸다.
    카톡 SDK 자체는 남겨둔다 — '제품 링크 관리 > 웹 도메인' 등록이 끝나면 카드로 승급할 수 있다. */
-const encodeSharedRoute=r=>{
-  const custom=r.stops.filter(s=>!SEEDPK.has(s.p)).map(s=>{
-    const p=PLACES[s.p]; return {p:s.p,n:p.n,c:p.c,area:p.area,kid:p.kid||""};
-  });
-  const payload={v:1,route:{id:r.id,title:r.title,mood:r.mood||"",note:r.note||"",area:r.area,
-    transport:r.transport,people:r.people,plan:r.plan,date:r.date,time:r.time,
-    eventRef:r.eventRef,eventSnapshot:r.eventSnapshot,
-    stops:r.stops.map(s=>({p:s.p,stay:s.stay,c:s.c||"",move:s.move})),custom}};
-  const bytes=new TextEncoder().encode(JSON.stringify(payload));
-  let binary=""; bytes.forEach(b=>binary+=String.fromCharCode(b));
-  return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
-};
-const decodeSharedRoute=token=>{
+/* ═════ 링크 공유(?u=) · 기기 옮기기(#move=) (2026-11-01) ═════
+   서버가 없으니 데이터를 링크 안에 넣는다(31차). ?u= 은 루트 하나, #move= 은 이 기기 저장분 전체.
+   #move= 를 해시에 두는 건 해시가 서버(깃허브 페이지) 요청에 안 실리기 때문이다.
+   토큰 = 접두 1글자 + base64url. z=deflate-raw 압축, b=압축 없음(CompressionStream 없는 브라우저).
+   ⚠️ 받은 값은 전부 남이 만든 입력이다 — 이 앱은 문자열을 innerHTML·onclick 안에 그대로 넣으므로
+      txt()가 따옴표·꺾쇠·&·역슬래시를 바꾸고, 키는 KEYRE만 통과시킨다. 걸리면 조용히 버린다.
+   ⚠️ 장소는 이름·분류·지역·kid와 **유저가 핀으로 확정한 좌표만** 넣는다. 카카오 검색 좌표는 안 넣는다(제약 1).
+   예전 ?share= (압축 없는 v1)도 같은 검사를 거쳐 그대로 열린다. */
+const TOK_MAX=60000, RAW_MAX=400000, KEYRE=/^(?!__)[A-Za-z0-9_-]{1,60}$/;
+const own_=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const txt=(v,max)=>typeof v==="string"?v.replace(/[\u0000-\u001f\u007f<>`\\]/g," ").replace(/"/g,"”")
+  .replace(/'/g,"’").replace(/&/g,"＆").replace(/\s+/g," ").trim().slice(0,max):"";
+const b64u=bytes=>{ let s=""; for(let i=0;i<bytes.length;i+=8192) s+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));
+  return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); };
+const unb64u=t=>Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+const hashId=s=>{ let h=5381; for(let i=0;i<s.length;i++) h=((h*33)^s.charCodeAt(i))>>>0; return h.toString(36); };
+async function packJSON(obj){
+  const raw=new TextEncoder().encode(JSON.stringify(obj));
+  if(typeof CompressionStream==="function"){
+    try{ return "z"+b64u(new Uint8Array(await new Response(new Blob([raw]).stream()
+      .pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer())); }catch(_){}
+  }
+  return "b"+b64u(raw);
+}
+async function unpackJSON(t){
   try{
-    const b64=token.replace(/-/g,"+").replace(/_/g,"/").replace(/\s+$/,""), binary=atob(b64);
-    const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(binary,c=>c.charCodeAt(0))));
-    const r=data&&data.v===1&&data.route;
-    if(!r||!r.title||!Array.isArray(r.stops)||r.stops.length<2) return null;
-    (r.custom||[]).forEach(p=>{
-      const a=AREAS.find(x=>x.id===p.area);
-      if(!PLACES[p.p]&&p&&p.p&&p.n&&a) PLACES[p.p]={n:p.n,c:p.c||"복합공간",area:a.id,lat:a.lat,lng:a.lng,
-        kid:p.kid||"",open:"",close:"",closed:[],cost:[0,0],park:0,wait:0,pop:5,img:"",custom:1,approx:1};
-    });
-    if(!r.stops.every(s=>PLACES[s.p])) return null;
-    return {id:r.id,title:r.title,mood:r.mood||"",note:r.note||"",area:r.area,transport:r.transport,
-      people:r.people,plan:r.plan,date:r.date,time:r.time,eventRef:r.eventRef,eventSnapshot:r.eventSnapshot,
-      stops:r.stops.map(s=>({p:s.p,stay:s.stay,c:s.c||"",move:s.move}))};
+    if(typeof t!=="string"||t.length<2||t.length>TOK_MAX||!/^[zb][A-Za-z0-9_-]+$/.test(t)) return null;
+    let bytes=unb64u(t.slice(1));
+    if(t[0]==="z"){
+      if(typeof DecompressionStream!=="function") return null;
+      const rd=new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+      const parts=[]; let n=0;
+      for(;;){ const {done,value}=await rd.read(); if(done) break;
+        n+=value.length; if(n>RAW_MAX){ rd.cancel(); return null; } parts.push(value); }   // 압축 폭탄 상한
+      bytes=new Uint8Array(n); let o=0; parts.forEach(p=>{ bytes.set(p,o); o+=p.length; });
+    }
+    if(bytes.length>RAW_MAX) return null;
+    const d=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+    return d&&typeof d==="object"?d:null;
   }catch(_){ return null; }
+}
+/* 좌표를 밖으로 내도 되는 장소 — 핀으로 잡았거나(pin), 카카오가 아닌 출처(붙여넣기·OSM)로 정확히 들어온 곳.
+   함수 선언으로 둔다 — loadMine()이 이 줄보다 먼저 실행된다 */
+function ownCoord(p){ return !!(p.pin||(!p.kid&&!p.approx)); }
+function outPlace(p){
+  const o={n:p.n,c:p.c,area:p.area,kid:p.kid||""};
+  if(ownCoord(p)){ o.lat=+(+p.lat).toFixed(6); o.lng=+(+p.lng).toFixed(6); }
+  return o;
+}
+const PCATS=new Set([...CATS,...Object.keys(STAY_BY_CAT)]);
+function inPlace(x){
+  if(!x||typeof x!=="object") return null;
+  const a=AREAS.find(v=>v.id===x.area), n=txt(x.n,40); if(!a||!n) return null;
+  const kid=/^\d{1,15}$/.test(String(x.kid||""))?String(x.kid):"";
+  const pin=Number.isFinite(x.lat)&&Number.isFinite(x.lng)&&x.lat>=33&&x.lat<=39&&x.lng>=124&&x.lng<=132;
+  return {n,c:PCATS.has(x.c)?x.c:"복합공간",area:a.id,lat:pin?x.lat:a.lat,lng:pin?x.lng:a.lng,kid,
+    open:"",close:"",closed:[],cost:[0,0],park:0,wait:0,pop:5,img:"",custom:1,...(pin?{pin:1}:{approx:1})};
+}
+/* 받은 장소를 이 기기 키로 옮겨 담는다 — 'custom1'은 기기마다 다른 곳이라 그대로 쓰면 남의 장소를 덮는다 */
+function inPlaces(raw){
+  const km=Object.create(null);
+  if(!raw||typeof raw!=="object") return km;
+  Object.keys(raw).slice(0,300).forEach(k=>{
+    if(!KEYRE.test(k)||SEEDPK.has(k)) return;
+    const p=inPlace(raw[k]); if(!p) return;
+    // 같은 이름의 장소라도 받은 핀이 다르면 이 기기의 기존 위치를 덮어쓰거나 재사용하지 않는다.
+    const same=Object.keys(PLACES).find(j=>{
+      const q=PLACES[j];
+      return !SEEDPK.has(j)&&q.n===p.n&&q.area===p.area&&q.c===p.c&&(q.kid||"")===p.kid&&
+        (!p.pin||(ownCoord(q)&&Math.abs(q.lat-p.lat)<1e-6&&Math.abs(q.lng-p.lng)<1e-6));
+    });
+    if(same){ km[k]=same; return; }
+    const nk="custom"+(++customN); PLACES[nk]=p; km[k]=nk;
+  });
+  return km;
+}
+const outRoute=r=>({id:r.id,title:r.title,mood:r.mood||"",note:r.note||"",transport:r.transport,people:r.people,
+  plan:r.plan?1:0,date:r.date,time:r.time,posted:r.posted,via:r.via,quoteOf:r.quoteOf,eventRef:r.eventRef,
+  eventSnapshot:r.eventSnapshot&&{id:r.eventSnapshot.id,title:r.eventSnapshot.title,venue:r.eventSnapshot.venue},
+  stops:r.stops.map(s=>({p:s.p,stay:s.stay,c:s.c||"",move:s.move}))});
+function inRoute(x,km){
+  if(!x||typeof x!=="object"||!Array.isArray(x.stops)||x.stops.length<2||x.stops.length>12) return null;
+  const title=txt(x.title,40); if(!title) return null;
+  const stops=[];
+  for(const s of x.stops){
+    if(!s||typeof s.p!=="string") return null;
+    const p=SEEDPK.has(s.p)?s.p:km[s.p]; if(!p||!PLACES[p]) return null;
+    const st=Math.round(+s.stay), o={p,stay:st>=5&&st<=720?st:defStay(p),c:txt(s.c,300)};
+    if(typeof s.move==="string"&&own_(MODE,s.move)) o.move=s.move;
+    stops.push(o);
+  }
+  const ppl=Math.round(+x.people), dt=/^\d{4}-\d{2}-\d{2}$/, tm=/^\d{2}:\d{2}$/;
+  const er=x.eventRef&&typeof x.eventRef==="object"?x.eventRef:null;
+  const ev=er&&typeof er.id==="string"&&KEYRE.test(er.id)?er.id:"";
+  const es=ev&&x.eventSnapshot&&typeof x.eventSnapshot==="object"?x.eventSnapshot:null;
+  const via=Array.isArray(x.via)?x.via.slice(0,6).map(v=>txt(v,20)).filter(Boolean):[];
+  return {id:typeof x.id==="string"&&KEYRE.test(x.id)?x.id:"",title,mood:txt(x.mood,80),note:txt(x.note,300),
+    area:PLACES[stops[0].p].area,
+    transport:typeof x.transport==="string"&&own_(TRANSPORT,x.transport)?x.transport:"transit",
+    people:ppl>=1&&ppl<=10?ppl:2,plan:x.plan?1:0,
+    date:dt.test(x.date)?x.date:undefined,time:tm.test(x.time)?x.time:undefined,
+    posted:/^\d{4}\.\d{2}\.\d{2}$/.test(x.posted)?x.posted:undefined,
+    via:via.length?via:undefined,quoteOf:typeof x.quoteOf==="string"&&KEYRE.test(x.quoteOf)?x.quoteOf:undefined,
+    eventRef:ev?{id:ev,date:dt.test(er.date)?er.date:""}:undefined,
+    eventSnapshot:es?{id:ev,title:txt(es.title,80),venue:txt(es.venue,60)}:undefined,
+    by:"나",av:"🙂",likes:0,visits:0,regrams:0,stops};
+}
+/* 공유 링크에는 루트와 그 루트가 쓰는 직접 담은 장소만 — 메모·다녀온 곳은 넣지 않는다 */
+const sharePayload=r=>{ const places={}; customStops([r]).forEach(x=>places[x.k]=outPlace(x.p)); return {v:2,route:outRoute(r),places}; };
+function inShare(d){
+  if(!d||(d.v!==1&&d.v!==2)||!d.route||typeof d.route!=="object") return null;
+  const raw=d.v===1?(Array.isArray(d.route.custom)?Object.fromEntries(d.route.custom.slice(0,20)
+    .filter(c=>c&&typeof c.p==="string").map(c=>[c.p,c])):{}):d.places;
+  const r=inRoute(d.route,inPlaces(raw)); if(!r) return null;
+  return {...r,shared:1,by:"공유받은 루트",av:"↗"};
+}
+async function openShared(tok,legacy){
+  const r=inShare(await unpackJSON(typeof tok==="string"?(legacy?"b":"")+tok:null));
+  if(!r){ clearRouteLink(); toast("루트를 열지 못했어요. 원래 링크를 다른 브라우저에서 열어보세요"); return; }
+  r.id="share_"+hashId(tok);
+  if(!ROUTES.some(x=>x.id===r.id)) ROUTES.unshift(r);
+  S.date=r.date||S.date; S.time=r.time||S.time; S.people=r.people; S.stack=[]; S.view="route"; S.routeId=r.id;
+  ANIM=true; render(); scrollTo(0,0);
+  track("share_open");
+}
+// 저장 후 새로고침해도 원래 공유 링크가 다시 열리지 않게 한다. 작성자 모드 등은 유지한다.
+function clearRouteLink(){
+  const q=new URLSearchParams(location.search);
+  if(!["u","share","r"].some(k=>q.has(k))) return;
+  for(const k of ["u","share","r"]) q.delete(k);
+  history.replaceState(null,"",location.pathname+(q.toString()?"?"+q:"")+location.hash);
+}
+/* 받은 루트를 내 루트로 — 저장에 실패하면 받은 링크에서 그대로 다시 시도한다. */
+function saveShared(id){
+  const r=ROUTES.find(x=>x.id===id); if(!r?.shared) return;
+  const nid=newRouteId();
+  const m={...r,id:nid,by:"나",av:"🙂",posted:ymd(new Date()).replace(/-/g,".")}; delete m.shared;
+  if(!storeRoute(m)) return;
+  clearRouteLink();
+  track("share_save"); toast("내 루트로 저장했어요"); S.routeId=nid; render();
+}
+const routeUrl=(id,token)=>{
+  const r=ROUTES.find(x=>x.id===id), base=location.origin+location.pathname;
+  if(!r||!(r.by==="나"||r.shared)) return base+"?r="+encodeURIComponent(id);
+  return base+"?u="+(token||"b"+b64u(new TextEncoder().encode(JSON.stringify(sharePayload(r)))));
 };
-const sharedRouteFrom=token=>{
-  const r=decodeSharedRoute(token); if(!r) return null;
-  return {...r,id:"share_"+encodeSharedRoute(r).slice(0,18),shared:1,by:"공유받은 루트",av:"↗",likes:0,visits:0,regrams:0};
-};
-const routeUrl=id=>{
-  const r=ROUTES.find(x=>x.id===id);
-  return r&&(r.by==="나"||r.shared)?location.origin+location.pathname+"?share="+encodeURIComponent(encodeSharedRoute(r))
-    :location.origin+location.pathname+"?r="+encodeURIComponent(id);
-};
+const routeKind=r=>r.by==="나"||r.shared?{route_type:"user"}:{route_type:"seed",route_id:r.id};
+
+/* 다른 기기로 옮기기 — 저장함·폴더·즐겨찾기·만든 루트/장소·메모·다녀온 곳·이름을 한 링크에.
+   링크가 8000자를 넘으면(카톡·브라우저가 자를 수 있다) 같은 내용을 .json 파일로 받는다. */
+function movePayload(){
+  const rs=myList(), places={};
+  customStops(rs).forEach(x=>places[x.k]=outPlace(x.p));
+  let name=""; try{ name=localStorage.getItem(NKEY)||""; }catch(_){}
+  return {v:2,move:1,routes:rs.map(outRoute),places,saved:[...S.saved],favs:[...S.favs],folders:S.folders,
+    folderOf:S.folderOf,memos:S.memos,visited:[...S.visited],name};
+}
+async function makeMove(){
+  const url=location.origin+location.pathname+"#move="+await packJSON(movePayload());
+  if(url.length>8000){ saveMoveFile(); return; }
+  track("move_link_create",{method:"link"});
+  copyText(url,"링크를 복사했어요. 내 다른 기기에서만 여세요");
+}
+function saveMoveFile(){
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(movePayload())],{type:"application/json"}));
+  a.download=`spots-${ymd(new Date())}.json`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  track("move_link_create",{method:"file"});
+  toast("내용이 많아 파일로 받았어요. 새 기기에서 '파일 넣기'를 눌러주세요");
+}
+function importMoveFile(el){
+  const f=el.files&&el.files[0]; el.value="";
+  if(!f) return;
+  if(f.size>RAW_MAX){ toast("옮길 파일이 아니에요"); return; }
+  f.text().then(t=>{ let d=null; try{ d=JSON.parse(t); }catch(_){} applyMove(d,"file"); });
+}
+async function openMove(tok){ applyMove(await unpackJSON(tok),"link"); }
+function applyMove(d,how){
+  const clear=()=>{ if(location.hash.startsWith("#move=")) history.replaceState(null,"",location.pathname+location.search); };
+  if(!d||d.v!==2||d.move!==1){ clear(); if(how==="file") toast("옮길 파일이 아니에요"); return; }
+  if(!confirm("저장 데이터를 이 기기에 합칠까요?\n내가 만든 링크가 아니면 취소하세요.")){ clear(); return; }
+  const strs=(x,max)=>Array.isArray(x)?x.slice(0,max).filter(v=>typeof v==="string"):[];
+  const km=inPlaces(d.places), rm=Object.create(null);   // 받은 루트 id → 이 기기 id
+  const sig=v=>v.title+"|"+v.stops.map(s=>PLACES[s.p].n).join(">");
+  let nR=0, nS=0;
+  (Array.isArray(d.routes)?d.routes.slice(0,300):[]).forEach(x=>{
+    const r=inRoute(x,km); if(!r||!r.id) return;
+    const hit=ROUTES.find(v=>v.id===r.id);
+    if(hit){
+      if(S.myRoutes.includes(hit.id)&&sig(hit)===sig(r)){ rm[r.id]=hit.id; return; }   // 이미 있는 루트
+      const old=r.id; do r.id="my"+(++myN); while(ROUTES.some(v=>v.id===r.id));       // 'my1'은 기기마다 다른 루트다
+      rm[old]=r.id;
+    }else rm[r.id]=r.id;
+    ROUTES.unshift(r); S.myRoutes.push(r.id); nR++;
+  });
+  const rid=id=>KEYRE.test(id)?(rm[id]||(ROUTES.some(v=>v.id===id&&!v.shared)?id:"")):"";
+  const pk=k=>KEYRE.test(k)?(SEEDPK.has(k)?k:(km[k]||"")):"";
+  strs(d.saved,1000).map(rid).forEach(id=>{ if(id&&!S.myRoutes.includes(id)&&!S.saved.has(id)){ S.saved.add(id); nS++; } });
+  strs(d.favs,100).forEach(v=>{ if(AREAS.some(a=>a.id===v)) S.favs.add(v); });
+  strs(d.folders,50).map(v=>txt(v,20)).forEach(f=>{ if(f&&!S.folders.includes(f)) S.folders.push(f); });
+  if(d.folderOf&&typeof d.folderOf==="object") Object.keys(d.folderOf).slice(0,1000).forEach(k=>{
+    const id=rid(k), f=txt(d.folderOf[k],20);
+    if(id&&S.folders.includes(f)&&!own_(S.folderOf,id)) S.folderOf[id]=f; });
+  strs(d.visited,2000).map(pk).forEach(k=>{ if(k) S.visited.add(k); });
+  if(d.memos&&typeof d.memos==="object") Object.keys(d.memos).slice(0,500).forEach(k=>{
+    const id=rid(k), m=d.memos[k]; if(!id||!m||typeof m!=="object") return;
+    Object.keys(m).slice(0,30).forEach(p=>{
+      const key=pk(p), v=m[p], t=v&&typeof v==="object"?txt(v.t,120):"";
+      if(!key||!t) return;
+      if(!own_(S.memos,id)) S.memos[id]={};
+      if(!own_(S.memos[id],key)) S.memos[id][key]={t,pub:v.pub?1:0};   // 이 기기 메모가 우선
+    }); });
+  const nm=txt(d.name,20); try{ if(nm&&!localStorage.getItem(NKEY)) localStorage.setItem(NKEY,nm); }catch(_){}
+  saveLibrary(); saveMine(); saveMemos(); saveVisited(); clear();
+  track("move_link_import",{method:how});
+  toast(`루트 ${nR}개 · 저장 ${nS}개를 합쳤어요`); render();
+}
 
 /* ═════ 공유 블록 — 루트를 이미지 한 장으로 (32차) ═════
    나이키런이 달린 경로 + 기록을 한 장으로 뽑아 주는 그 형태다.
@@ -3627,40 +3869,61 @@ function wrapText(x,text,max,maxLines){
 
 /* 실제 경로를 먼저 받아두고 그린다 — 안 그러면 그 루트를 지도로 열어본 적이 있는 사람만
    길 모양이 나오고 나머지는 직선이 된다. 지하철·환승은 Valhalla에 costing이 없어 직선이 맞다. */
-function shareCard(id){
+async function shareCard(id){
   const r=ROUTES.find(v=>v.id===id); if(!r) return;
-  const c=computeRoute(r,iso());
-  toast("카드 만드는 중…");
-  const jobs=c.stops.slice(0,-1).map((s,i)=>
-    s.leg&&VAL_COST[s.leg.mode]?roadPath(s.place,c.stops[i+1].place,s.leg.mode).catch(()=>null):null);
-  Promise.all(jobs).then(()=>{
-    let cv; try{ cv=drawShareCard(r,c); }catch(e){ toast("카드를 만들지 못했어요"); return; }
-    cv.toBlob(b=>{
-      if(!b){ toast("카드를 만들지 못했어요"); return; }
-      shareBoth(id,b);
-    },"image/png");
-  });
-}
-/* 이미지와 텍스트를 한 번에 보낸다. 기기에 따라 둘 중 하나만 실려 갈 수 있어서
-   파일 공유가 안 되면 텍스트만이라도 나가게 단계적으로 떨어뜨린다. */
-function shareBoth(id,blob){
-  const tx=spotListText(id);
-  const file=new File([blob],`spots-${id}.png`,{type:"image/png"});
-  /* 공유 시트는 취소해도 reject가 온다 — 취소를 '실패'로 알리면 거짓말이 되므로
-     AbortError는 조용히 넘긴다. 실제로 보냈을 때만 알린다. */
-  const done=()=>toast("공유했어요");
-  const quiet=e=>{ if(e&&e.name!=="AbortError") toast("공유하지 못했어요"); };
-  if(navigator.canShare&&navigator.canShare({files:[file]})){
-    navigator.share({files:[file],text:tx}).then(done)
-      .catch(e=>{ if(e&&e.name==="AbortError") return;
-        navigator.share({files:[file]}).then(done).catch(quiet); });
-    return;
+  const kind=routeKind(r);
+  track("route_share_attempt",kind);
+  let stage="card";
+  try{
+    const c=computeRoute(r,iso());
+    toast("카드 만드는 중…");
+    const roads=c.stops.slice(0,-1).map((s,i)=>
+      s.leg&&VAL_COST[s.leg.mode]?roadPath(s.place,c.stops[i+1].place,s.leg.mode).catch(()=>null):null);
+    // 같은 ID로 수정해도 예전 링크를 보내지 않도록 공유할 때마다 새 토큰을 만든다.
+    const token=(r.by==="나"||r.shared)?await packJSON(sharePayload(r)).catch(()=>null):null;
+    await Promise.all(roads);
+    const cv=drawShareCard(r,c);
+    const blob=await new Promise(resolve=>cv.toBlob(resolve,"image/png"));
+    if(!blob) throw new Error("empty card");
+    stage="share";
+    const method=await shareBoth(id,blob,token);
+    if(method==="copy"||method==="copy_failed"){
+      track(method==="copy"?"route_share_copy":"route_share_error",{...kind,method:"copy"});
+      return;
+    }
+    // 기기 공유 시트가 인계한 시점이다. 상대가 링크를 열면 별도로 share_open이 찍힌다.
+    track("route_share",{...kind,method});
+    toast("공유했어요");
+  }catch(e){
+    if(stage==="share"&&e?.name==="AbortError"){ track("route_share_cancel",kind); return; }
+    track("route_share_error",{...kind,method:stage});
+    toast(stage==="card"?"카드를 만들지 못했어요":"공유하지 못했어요");
   }
-  if(navigator.share){ navigator.share({text:tx}).then(done).catch(quiet); return; }
-  const u=URL.createObjectURL(blob);
-  window.open(u,"_blank");
-  setTimeout(()=>URL.revokeObjectURL(u),60000);
-  toast("이미지를 길게 눌러 저장하세요");
+}
+/* 파일을 받지 못하는 앱도 루트를 열 수 있게, 재시도는 링크가 들어 있는 글로 한다. */
+async function shareBoth(id,blob,token){
+  const text=spotListText(id,token);
+  if(navigator.share){
+    if(navigator.canShare&&typeof File==="function"){
+      try{
+        const files=[new File([blob],`spots-${id}.png`,{type:"image/png"})];
+        if(navigator.canShare({files})){
+          await navigator.share({files,text});
+          return "card_text";
+        }
+      }catch(e){ if(e?.name==="AbortError") throw e; }
+    }
+    await navigator.share({text});
+    return "text";
+  }
+  const copied=await copyText(text,"링크와 일정을 복사했어요");
+  // 카드 미리보기는 복사 결과와 별개다.
+  try{
+    const u=URL.createObjectURL(blob);
+    setTimeout(()=>URL.revokeObjectURL(u),60000);
+    window.open(u,"_blank","noopener");
+  }catch(_){}
+  return copied?"copy":"copy_failed";
 }
 /* 스팟 정보 한 번에 복사 — 약속을 잡을 때 가게 정보를 하나씩 카톡으로 보내던 걸 대신한다.
    영업시간·휴무·리뷰는 우리가 가질 수 없으니(3절 제약 1) 카카오 링크로 넘긴다.
@@ -3668,13 +3931,13 @@ function shareBoth(id,blob){
       SDK 공유(share)는 루트 자체를 보낼 때 그대로 쓴다.
    ⚠️ 이동 소요시간·가격은 넣지 않는다 — 우리 추정치(직선×1.3)라 텍스트로 떨어져 나가면
       "걷기·대기 포함" 같은 범위 표기의 맥락이 사라져 카카오맵과 다른 '틀린 값'이 된다. */
-function spotListText(id){
+function spotListText(id,token){
   const r=ROUTES.find(x=>x.id===id); if(!r) return "";
   const c=computeRoute(r,iso()), d=new Date(iso());
   // 링크는 '이름+지역'으로 카카오맵을 검색해 넘기는 자동 매치다(kid가 있는 곳만 정확).
   // 엉뚱한 가게가 잡힐 수 있으니 받는 사람에게 그 사실을 숨기지 않는다.
   const head=`📅${d.getMonth()+1}월 ${d.getDate()}일 (${DAYS[d.getDay()]})\n`
-    +`🗺️ ${r.title}\n🔗  ${routeUrl(id)}\n\n`
+    +`🗺️ ${r.title}\n🔗  ${routeUrl(id,token)}\n\n`
     +`<상세 정보>\n*자동생성으로 실제 정보 확인이 필요해요!`;
   const body=c.stops.map((s,i)=>`${i+1}. ${s.place.n} (${s.place.c})\n${kakaoPlaceURL(s.place)}`).join("\n\n");
   return `${head}\n\n${body}`;
@@ -3682,6 +3945,7 @@ function spotListText(id){
 function toggleSave(id){
   const on=!S.saved.has(id); on?S.saved.add(id):S.saved.delete(id);
   if(!saveLibrary()){ on?S.saved.delete(id):S.saved.add(id); toast("저장하지 못했어요"); return; }
+  if(on){ const r=ROUTES.find(x=>x.id===id); if(r) track("route_save",routeKind(r)); }
   toast(on?"루트를 저장했어요":"저장을 해제했어요"); render();
 }
 function markRouteVisited(id){
@@ -4027,6 +4291,8 @@ function home(){
 function nextEventDate(e,from){ return firstEventDateAfter(e,from||seoulParts(new Date()).date,true); }
 function startEventRoute(id,from){
   const e=EVENTS.find(x=>x.id===id); if(!e) return;
+  if(e.daysUnknown){ toast("운영일이 확인되지 않았어요. 공식 일정을 확인해주세요"); return; }
+  if(!PLACES[e.place]){ toast("행사장 위치를 확인할 수 없어요"); return; }
   const date=eventOccursOn(e,from)?from:nextEventDate(e,from||seoulParts(new Date()).date);
   if(!date){ toast("남은 행사 일정이 없어요"); return; }
   const slot=eventSlot(e,date), place=PLACES[e.place];
@@ -4051,7 +4317,7 @@ function eventCard(e,date,wide=false,tag=""){
   if(wide){
     const pt=evPt(e), live=e.start<=today;
     const when=e.start===e.end?`${e.start.replace(/-/g,".")}(${"일월화수목금토"[dateDow(e.start)]}) ${evTime(e,eventSlot(e,e.start))}`:`${e.start.replace(/-/g,".")} – ${e.end.replace(/-/g,".")}`;
-    return `<article class="evrow rise"><button class="evrowmain flat" onclick="openEvent('${e.id}')">
+    return `<article class="evrow rise"><button class="evrowmain flat" onclick="openEvent('${e.id}','${date||""}')">
       ${eventPoster(e,"row")}<span class="evbadge ${live?"live":""}">${live?"진행 중":`${mdText(e.start)} 시작`}</span>
       <span class="evrowbody"><span class="evmeta">${tag?`<b style="color:var(--fg)">${tag}</b> · `:""}${e.kind}</span>
         <span class="evtitle">${e.title}</span>
@@ -4082,7 +4348,7 @@ function homeEventSection(){
     <div class="eventgrid" aria-label="행사 카드">${rows.map(x=>eventCard(x.e,x.date)).join("")}
       <button class="rmore flat" aria-label="행사 전체 보기" onclick="go('events')"><i>${IC.next}</i><span>더보기</span></button></div></section>`;
 }
-function openEvent(id,date){ S.eventId=id; if(date) S.eventDate=date; go("event",id); }
+function openEvent(id,date){ S.eventId=id; S.eventDate=date||S.date; go("event",id); }
 /* 행사 목록 — 네이버 축제 모듈처럼 날짜를 일 단위로 쪼개지 않는다. 행사 대부분이 기간형이라
    '그 기간에 열리는가'만 본다. 기본은 홈에서 고른 약속 날짜다 */
 const EV_KINDS=[["all","전체"],["exhibit","전시"],["perform","공연"],["festival","축제"]];
@@ -4095,7 +4361,7 @@ function evRange(){
   return [S.date,S.date];
 }
 function eventInRange(e,from,to){
-  if(!e||e.cancelled||e.end<from||e.start>to) return false;
+  if(!e||e.cancelled||e.status==="cancelled"||e.end<from||e.start>to) return false;
   if(e.daysUnknown) return true;
   for(let d=from<e.start?e.start:from,g=0;d<=to&&d<=e.end&&g<62;d=addDate(d,1),g++) if(eventOccursOn(e,d)) return true;
   return false;
@@ -4115,7 +4381,7 @@ function eventsView(){
     <div class="evkinds" role="tablist">${EV_KINDS.map(([k,l])=>`<button role="tab" aria-selected="${kind===k}" class="${kind===k?"on":""}" onclick="setEvFilter('evKind','${k}')">${l}</button>`).join("")}</div>
     <div class="evranges">${ranges.map(([k,l])=>`<button class="chip2 flat ${(S.evRange||"plan")===k?"on":""}" onclick="setEvFilter('evRange','${k}')">${l}</button>`).join("")}</div>
     <div class="evresulthead"><b>${from===to?`${mdText(from)}(${"일월화수목금토"[dateDow(from)]})`:`${mdText(from)} – ${mdText(to)}`}에 열리는 행사 ${rows.length}개</b></div>
-    ${rows.length?`<div class="evlist">${shown.map(x=>eventCard(x.e,null,true,x.tag)).join("")}</div>
+    ${rows.length?`<div class="evlist">${shown.map(x=>eventCard(x.e,x.date,true,x.tag)).join("")}</div>
       ${rows.length>SPAN_SHOW&&!S.evAll?`<div style="margin:12px 24px 0;text-align:center"><button class="mini" onclick="S.evAll=true;render()">${rows.length-SPAN_SHOW}개 더 보기</button></div>`:""}`:
       `<div class="evempty"><b>이 기간에 열리는 행사가 없어요.</b><span>기간을 넓히거나 다른 종류를 골라보세요.</span><div class="actions"><button class="mini p" onclick="setEvFilter('evRange','month')">이번 달 보기</button></div></div>`}
     ${EVENTS_LIVE?`<div class="eventnote" style="margin-top:20px">행사 정보 출처 · 서울시 문화행사 정보(서울 열린데이터광장) · ${EVENTS_LIVE.replace(/-/g,".")} 갱신</div>`:""}`;
@@ -4231,6 +4497,7 @@ function routeView(){
   const allBeen=r.stops.every(s=>S.visited.has(s.p));
   // 내 루트는 저장할 필요가 없다. '다녀왔어요'는 저장한 뒤(또는 내 루트일 때)에만 뜬다 — 담아두고 나중에 체크하는 흐름
   const own=r.by==="나", saved=S.saved.has(r.id), canCheck=own||saved;
+  const shared=!!r.shared;   // 받은 루트는 그대로 저장하거나 복사본을 고쳐 쓴다
   /* 루트 상세는 '여기가 어떤 곳이고 사람들이 얼마나 좋아하는지'만 읽는 화면이다.
      도착 시각·구간 이동수단·길찾기는 전부 '이 루트 따라가기'가 맡는다 —
      예전엔 여기서도 다 보여줘서 두 화면이 거의 같아 보였고, 따라가기를 누를 이유가 없었다.
@@ -4289,7 +4556,8 @@ function routeView(){
     <div class="tl">${tl}</div>
     <div class="fabpad"></div>
     <div class="fab">
-      ${own?"":`<button class="fb save ${saved?"on":""}" onclick="toggleSave('${r.id}')"
+      ${own?"":shared?`<button class="fb save" onclick="saveShared('${r.id}')">${IC.bmk}<span>내 루트로 저장</span></button>`
+      :`<button class="fb save ${saved?"on":""}" onclick="toggleSave('${r.id}')"
         aria-label="${saved?"저장 해제":"이 루트 저장"}">${saved?IC.bmkF:IC.bmk}<span>${saved?"저장됨":"저장"}</span></button>`}
       ${canCheck?`<button class="fb ${allBeen?"on":""}" onclick="markRouteVisited('${r.id}')"
         aria-label="${allBeen?"다녀온 표시 해제":"다녀왔어요"}">${IC.check}</button>`:""}
@@ -4344,6 +4612,8 @@ function newFolder(){
 }
 /* ═════ 지도에서 고르기 ═════ */
 let customN=0;
+// 복원한 'customN' 키와 겹치지 않게 — 0부터 다시 세면 새로 담은 장소가 저장된 장소를 덮어쓴다
+Object.keys(PLACES).forEach(k=>{ const m=/^custom(\d+)$/.exec(k); if(m) customN=Math.max(customN,+m[1]); });
 let PICK={minLat:0,maxLat:1,minLng:0,maxLng:1,W:480,H:400,pad:46};
 function pickCands(){
   const q=S.q.trim(), picked=new Set(S.draft.stops.map(s=>s.p));
@@ -4436,17 +4706,29 @@ function pickLocate(){
     p=>{ flyTo(LM.pick,p.coords.latitude,p.coords.longitude,3); },
     ()=>toast("위치 권한이 없어요"),{enableHighAccuracy:true,timeout:8000});
 }
+// 위치와 분류는 PLACES에 있다. 다른 루트가 참조하는 장소는 첫 변경 때만 복제한다.
+function changeDraftPlace(old,patch){
+  const d=S.draft;
+  if(!d.stops.some(s=>s.p===old)) return;
+  let key=old;
+  if(ROUTES.some(r=>r.stops.some(s=>s.p===old))){
+    key="custom"+(++customN);
+    (d.placeSources??={})[key]=old;
+    d.stops.forEach(s=>{ if(s.p===old) s.p=key; });
+  }
+  PLACES[key]={...PLACES[old],...patch};
+}
 function placeHere(){
   const nm=(document.getElementById("newName")||{}).value?.trim();
   if(!nm){ toast("이름을 적어주세요"); return; }
   if(!S.pickPt){ toast("지도를 움직여 위치를 맞춰주세요"); return; }
   const cat=S.pickCat||"복합공간", a=nearestArea(S.pickPt);
   if(S.fixKey){
-    Object.assign(PLACES[S.fixKey],{n:nm,c:cat,area:a.id,lat:S.pickPt.lat,lng:S.pickPt.lng,approx:0});
+    changeDraftPlace(S.fixKey,{n:nm,c:cat,area:a.id,lat:S.pickPt.lat,lng:S.pickPt.lng,approx:0,pin:1});
     S.fixKey=null; S.pickPt=null; S.q=""; back(); toast("위치를 잡았어요"); return;
   }
   const key="custom"+(++customN);
-  PLACES[key]={n:nm,c:cat,area:a.id,lat:S.pickPt.lat,lng:S.pickPt.lng,
+  PLACES[key]={n:nm,c:cat,area:a.id,lat:S.pickPt.lat,lng:S.pickPt.lng,pin:1,
     open:"",close:"",closed:[],cost:[0,0],park:0,wait:0,pop:5,img:"",custom:1};
   S.pickPt=null; S.q=""; S.draft.stops.push({p:key,stay:defStay(key),c:""}); back();
   toast(`'${nm}' 담았어요 · ${a.n}`);
@@ -4514,7 +4796,7 @@ function addPasted(){
   const pt=parsePasted(S.q); if(!pt) return;
   const nm=S.q.replace(/https?:\/\/\S+/g,"").replace(/-?\d{2,3}\.\d{3,}/g,"").replace(/[,\s]+/g," ").trim();
   const a=nearestArea(pt), key="custom"+(++customN);
-  PLACES[key]={n:nm||`${a.n} 새 장소`,c:"복합공간",area:a.id,lat:pt.lat,lng:pt.lng,
+  PLACES[key]={n:nm||`${a.n} 새 장소`,c:"복합공간",area:a.id,lat:pt.lat,lng:pt.lng,pin:1,
     open:"",close:"",closed:[],cost:[0,0],park:0,wait:0,pop:5,img:"",custom:1};
   S.q=""; S.apiHits=null; S.draft.stops.push({p:key,stay:defStay(key),c:""}); render();
   toast(`${a.n} 근처로 담았어요`);
@@ -4580,9 +4862,10 @@ function searchZone(){
 function addQuick(){
   const nm=S.q.trim(); if(!nm) return;
   const last=S.draft.stops[S.draft.stops.length-1];
-  const base=last?PLACES[last.p]:(AREAS.find(a=>S.favs.has(a.id))||AREAS[0]);
+  /* 기준은 지역 중심 — 직전 장소가 카카오 검색 장소면 그 좌표에서 파생된 값이 저장되므로(제약 1) */
+  const base=(last&&AREAS.find(a=>a.id===PLACES[last.p].area))||AREAS.find(a=>S.favs.has(a.id))||AREAS[0];
   const key="custom"+(++customN);
-  PLACES[key]={n:nm,c:"복합공간",area:base.area||base.id,
+  PLACES[key]={n:nm,c:"복합공간",area:base.id,
     lat:base.lat+(Math.random()-.5)*.006,lng:base.lng+(Math.random()-.5)*.006,
     open:"",close:"",closed:[],cost:[0,0],park:0,wait:0,pop:5,img:"",custom:1,approx:1};
   S.q=""; S.draft.stops.push({p:key,stay:defStay(key),c:""}); render();
@@ -4594,8 +4877,6 @@ function createView(){
   const d=S.draft;
   const pv=d.stops.length>=2?computeRoute({...d,id:"draft"},`${d.date}T${d.time}:00`):null;
   const ready=d.stops.length>=2&&[...d.title.trim()].length>=TITLE_MIN;
-  // 루트를 짤 땐 아직 안 간 상태가 기본. 다녀온 표시는 저장한 뒤 루트 화면에서 한다.
-  S.draft.plan=1;
   return `<div class="top"><h1>루트 만들기</h1></div>
 
     <div class="step"><div class="no">STEP 1</div><h3>언제 만나요?</h3><div class="box">
@@ -4784,19 +5065,40 @@ function previewView(){
     <button class="big" onclick="publish()">루트 저장하기</button>
     <button class="foldbtn" onclick="back()" style="margin-bottom:20px">더 고칠래요</button>`;
 }
-function publish(){
-  const d=S.draft;
-  if(!d.plan){ d.stops.forEach(s=>S.visited.add(s.p)); saveVisited(); }
-  let id=S.editId||("my"+(++myN));
-  S.editId=null;
-  while(ROUTES.some(r=>r.id===id)) id="my"+(++myN);   // 저장분을 복원했을 때 id가 겹치지 않게
-  const r=draftRoute(id);
-  r.posted=ymd(new Date()).replace(/-/g,'.');   // 올린 날(연.월.일). toISOString은 UTC라 새벽에 올리면 하루 전으로 찍힌다 — ymd는 로컬
-  ROUTES.unshift(r); S.myRoutes.push(id);      // 실제로 게시된 것처럼 목록에 올린다
-  saveMine();                                  // 서버가 없으니 최소한 이 기기에는 남긴다
+function resetDraft(){
+  for(const key of Object.keys(S.draft.placeSources||{})){
+    if(!ROUTES.some(r=>r.stops.some(s=>s.p===key))) delete PLACES[key];
+  }
+  S.editId=null; S.q=""; S.fixKey=null; S.pickPt=null;
   S.draft={title:"",mood:"",transport:"transit",people:2,plan:1,photos:{},date:S.date,time:S.time,stops:[]};
-  S.stack=[];                                   // 미리보기·만들기로 되돌아가지 않게 흐름을 끊는다
-  toast(d.plan?"계획 루트로 저장했어요":"저장했어요");
+}
+function cancelRouteEdit(){
+  const id=S.editId||S.draft.quoteOf;
+  resetDraft(); S.stack=[]; S.view="home";
+  if(ROUTES.some(r=>r.id===id)) go("route",id);
+  else go("profile");
+}
+function publish(){
+  const editing=!!S.editId;
+  const id=S.editId||newRouteId();
+  const r=draftRoute(id);
+  r.posted=ymd(new Date()).replace(/-/g,'.');
+  if(!storeRoute(r)) return;    // 원본과 초안을 모두 남겨 두고 재시도
+  // 같은 루트 안에서 장소 키를 새로 부여한 경우 원래 메모와 방문 표시도 이어 간다.
+  if(editing&&S.draft.placeSources){
+    for(const {p} of r.stops){
+      const old=S.draft.placeSources[p];
+      if(!old) continue;
+      if(S.memos[id]?.[old]){ S.memos[id][p]={...S.memos[id][old]}; saveMemos(); }
+      if(S.visited.has(old)){ S.visited.add(p); saveVisited(); }
+    }
+  }
+  if(!r.plan&&!editing){ r.stops.forEach(s=>S.visited.add(s.p)); saveVisited(); }
+  S.date=r.date; S.time=r.time; S.people=r.people;
+  resetDraft(); S.stack=[]; S.view="home";
+  clearRouteLink();
+  toast(editing?"수정한 루트를 저장했어요":r.plan?"계획 루트로 저장했어요":"저장했어요");
+  track(editing?"route_edit":"route_create");
   go("route",id);
 }
 let myN=0;
@@ -4849,28 +5151,22 @@ function memoHTML(rid,pk){
     <div class="memoact"><button class="mini" onclick="memoEdit('${rid}','${pk}')">고치기</button></div></div>`;
 }
 
-/* 인용 — 원본을 복사해 만들기로 넘긴다. 저장하면 작성자 체인에 원작자들이 남는다 */
-/* 내가 만든 루트를 draft 로 되돌려 만들기 화면에서 고친다.
-   ⚠️ 이게 없으면 한 번 저장한 루트의 스팟 설명을 고칠 방법이 아예 없다 —
-      루트 상세에는 '내 메모'만 있어서, 거기 적고 저장한 줄 알게 된다(2026-09-04 사용자 보고).
-   원본을 빼고 시작해 publish() 가 다시 넣는다. */
+/* 수정 중에는 기존 루트와 저장 데이터를 건드리지 않는다. 저장 시 같은 ID로 교체한다. */
 function editMine(id){
-  const r=ROUTES.find(x=>x.id===id); if(!r) return;
+  const r=ROUTES.find(x=>x.id===id); if(!r||!S.myRoutes.includes(id)) return;
   S.draft={date:r.date||S.date,time:r.time||S.time,transport:r.transport,people:r.people,
     stops:r.stops.map(s=>({...s})),title:r.title||"",mood:r.mood||"",note:r.note||"",
     plan:r.plan,photos:{},via:r.via?[...r.via]:undefined,quoteOf:r.quoteOf,eventRef:r.eventRef,eventSnapshot:r.eventSnapshot};
-  const i=ROUTES.indexOf(r); if(i>=0) ROUTES.splice(i,1);
-  S.myRoutes=S.myRoutes.filter(x=>x!==id);
-  S.editId=id;              // publish() 가 이 id 를 그대로 다시 쓴다
-  saveMine();
-  toast("고치고 나서 다시 저장해주세요"); go("create");
+  S.editId=id; S.q=""; S.fixKey=null;
+  go("create");
 }
+/* 인용은 새 ID로 저장한다. 개인 메모와 공유용 안내 문구는 별개다. */
 function quote(id){
   const src=ROUTES.find(r=>r.id===id); if(!src) return;
   S.draft={date:S.date,time:S.time,transport:src.transport,people:src.people,
-    stops:src.stops.map(s=>({...s})),title:src.title,mood:src.mood||"",plan:1,photos:{},
+    stops:src.stops.map(s=>({...s})),title:src.title,mood:src.mood||"",note:src.note||"",plan:1,photos:{},
     via:[...(src.via||[]),src.by], quoteOf:id,eventRef:src.eventRef,eventSnapshot:src.eventSnapshot};
-  S.editId=null;
+  S.editId=null; S.q=""; S.fixKey=null;
   toast("고쳐서 내 루트로 만들어보세요"); go("create");
 }
 /* 작성자 표시 — 인용 체인이 있으면 마지막 작성자(=현재)와 이전 작성자들을 같이 보여준다 */
@@ -4924,7 +5220,7 @@ function stopRows(){
             </select>`:""}
             <select onchange="S.draft.stops[${i}].stay=+this.value;render()">
               ${[30,40,50,60,70,80,90,120,150,180].map(m=>`<option value="${m}" ${s.stay===m?"selected":""}>약 ${dur(m)}</option>`).join("")}</select>
-            ${v.custom?`<select class="catsel" onchange="PLACES['${s.p}'].c=this.value;render()">
+            ${v.custom?`<select class="catsel" aria-label="장소 분류" onchange="changeDraftPlace('${s.p}',{c:this.value});render()">
                 ${CATS.map(c=>`<option ${v.c===c?"selected":""}>${c}</option>`).join("")}</select>`:""}
             ${v.approx?`<button class="flat photo" onclick="S.q='${v.n}';S.fixKey='${s.p}';go('pick')">위치 잡기</button>`:""}
             <a class="photo" href="${kakaoPlaceURL(v)}" target="_blank" rel="noopener">지도</a>
@@ -5705,12 +6001,63 @@ function profileView(){
           <button class="flat ${theme()==="light"?"on":""}" onclick="setTheme('light')">밝게</button>
           <button class="flat ${theme()==="dark"?"on":""}" onclick="setTheme('dark')">어둡게</button>
         </span></div>
+      <div class="pmi wrap">${IC.share}<span class="pmt">다른 기기로 옮기기</span>
+        <span class="pseg">
+          <button class="flat" onclick="makeMove()">링크 복사</button>
+          <button class="flat" onclick="document.getElementById('movefile').click()">파일 넣기</button>
+        </span></div>
     </div>
     <div class="pfoot">스팟스 프로토타입 · 지도와 장소 검색은 카카오
+      <div class="doclinks"><button class="flat" onclick="showDoc('privacy')">개인정보처리방침</button> ·
+        <button class="flat" onclick="showDoc('terms')">이용약관</button></div>
       <details class="pcred"><summary>사진 출처: 위키미디어 공용·한국관광공사 (${Object.keys(PHOTO_CREDIT).length}장)</summary>
         <ul>${Object.values(PHOTO_CREDIT).map(c=>`<li><a href="${c.u}" target="_blank" rel="noopener">${c.t}</a> · ${c.a} · ${c.lu?`<a href="${c.lu}" target="_blank" rel="noopener">${c.l}</a>`:c.l}</li>`).join("")}</ul></details></div>
     <div style="height:20px"></div>`;
 }
+/* ═════ 개인정보처리방침 · 이용약관 (시행 2026-11-01) ═════
+   사실은 코드로 확인한 것만 쓴다. 외부 서비스 목록은 이 파일의 fetch·스크립트 주소와 맞춰야 한다 —
+   새 외부 요청을 붙이면 여기도 고칠 것. 위치정보법 신고 대상 여부는 미확인(STATUS 7절). */
+const ext=(u,t)=>`<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+const contactHTML=()=>CONTACT_EMAIL?`<a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>`:"문의처 준비 중";
+const DOCS={
+  privacy:()=>["개인정보처리방침",`<p>시행일: 2026년 11월 1일</p>
+    <h3>회원가입과 서버</h3><p>스팟스는 회원가입이 없고 연락처를 받지 않습니다. 운영자 서버가 따로 없어, 이용자가 만든 정보를 운영자 서버로 보내거나 보관하지 않습니다.</p>
+    <h3>이 기기에 저장되는 정보</h3><p>저장한 루트·폴더·즐겨찾기 지역, 만든 루트와 직접 담은 장소, 메모, 다녀온 곳, 화면 테마, 루트 데이터 보내기(작성자 모드)에 적은 작성자 이름은 지금 쓰는 브라우저(localStorage)에만 저장됩니다. 브라우저 데이터를 지우면 함께 지워집니다.</p>
+    <h3>공유 링크</h3><p>루트를 공유하면 링크 안에 루트 제목·순서·코멘트와 직접 담은 장소의 이름·위치가 들어갑니다. 링크를 받은 사람은 누구나 이 내용을 볼 수 있습니다. 메모와 다녀온 곳은 넣지 않습니다.</p>
+    <h3>다른 기기로 옮기기</h3><p>옮기기 링크와 파일에는 메모와 작성자 이름을 포함한 저장 데이터 전체가 들어 있습니다. 본인 기기로 옮길 때만 쓰고, 다른 사람에게 보내지 마십시오.</p>
+    <h3>내 위치</h3><p>'내 위치'는 기기에서 받은 위치로 지도를 옮기는 데만 씁니다. 스팟스는 위치를 저장하지 않고 운영자 서버로 보내지 않습니다. 다만 지도를 그 자리로 옮기면 지도 표시와 장소·주소 찾기를 위해 그 지점의 좌표가 아래 외부 서비스에 전달될 수 있습니다.</p>
+    <h3>외부 서비스</h3><p>· 카카오: 지도 표시와 장소 검색, 카카오톡 공유용 스크립트(카카오 SDK, t1.kakaocdn.net). 카카오가 처리하는 정보는 ${ext("https://www.kakao.com/policy/privacy","카카오 개인정보처리방침")}을 따릅니다.<br>
+      · Photon(komoot): 지도에서 고른 지점의 주소 찾기, 카카오 검색을 못 쓸 때의 장소 검색.<br>
+      · Valhalla(valhalla1.openstreetmap.de): 루트 장소 사이의 길 모양 그리기. 루트에 담긴 장소(카카오 검색으로 담은 장소 포함)의 좌표를 보냅니다.<br>
+      · 글꼴은 jsDelivr에서 불러옵니다. 루트·장소 사진은 앱 안에 들어 있고, 행사 이미지는 각 기관 사이트(culture.seoul.go.kr·sema.seoul.go.kr·english.visitseoul.net·news.seoul.go.kr·sgtt.kr·cdn.imweb.me)에서 불러옵니다.</p>
+    <h3>방문 통계</h3><p>서비스 이용 통계를 내고 개선하기 위해 Google Analytics를 씁니다${GA_ID?"":"(현재는 꺼져 있습니다)"}. Google Analytics는 쿠키(자동수집장치)를 설치·운영합니다. 스팟스는 루트 제목·장소명·메모 같은 입력 내용을 통계로 보내지 않고, 공유·옮기기 링크의 내용은 주소에서 떼고 보냅니다. Google이 수집·처리하는 정보는 ${ext("https://policies.google.com/privacy","Google 개인정보처리방침")}과 ${ext("https://policies.google.com/technologies/partner-sites","Google이 사이트 정보를 사용하는 방법")}에서 확인할 수 있습니다.</p>
+    <p>거부하려면 브라우저 설정에서 쿠키를 차단하거나 ${ext("https://tools.google.com/dlpage/gaoptout","Google 애널리틱스 차단 부가기능")}을 설치하십시오.</p>
+    <h3>문의처</h3><p>${contactHTML()}</p>
+    <h3>변경</h3><p>이 방침을 바꾸면 바뀐 내용과 시행일을 시행 전에 이 화면에 올립니다.</p>`],
+  terms:()=>["이용약관",`<p>시행일: 2026년 11월 1일</p>
+    <h3>서비스</h3><p>스팟스는 서울 나들이 루트를 보고, 만들고, 공유하는 무료 서비스입니다.</p>
+    <h3>정보의 정확성</h3><p>장소의 영업시간·휴무·가격과 행사 일정은 바뀔 수 있고, 소요시간·비용은 추정치입니다. 스팟스는 이 정보의 정확성을 보장하지 않습니다. 가기 전에 장소·행사의 공식 안내를 확인해 주십시오.</p>
+    <h3>이용자가 만든 루트</h3><p>직접 만든 루트의 제목·코멘트·장소명 등 내용에 대한 책임은 만든 사람에게 있습니다.</p>
+    <h3>금지 행위</h3><p>다른 사람의 저작권·초상권·명예 등 권리를 침해하거나 법령을 어기는 정보를 루트나 공유 링크에 담아 퍼뜨려서는 안 됩니다.</p>
+    <h3>서비스 변경·중단</h3><p>운영자는 서비스의 일부나 전체를 바꾸거나 멈출 수 있습니다. 저장 데이터는 이 기기에만 있어서, 브라우저 데이터를 지우면 되살릴 수 없습니다.</p>
+    <h3>사진·정보 출처</h3><p>사진은 위키미디어 공용·한국관광공사 등의 이용 조건에 따라 쓰며, 출처는 프로필 아래 '사진 출처'에 있습니다. 지도와 장소 검색은 카카오, 행사 정보 일부는 서울시 문화행사 정보(서울 열린데이터광장)를 씁니다.</p>
+    <h3>문의처</h3><p>${contactHTML()}</p>`]
+};
+function showDoc(k){
+  const dl=document.getElementById("doc"), d=DOCS[k]; if(!dl||!d) return;
+  const [t,body]=d();
+  dl.innerHTML=`<div class="dochd"><h2 id="dochd" tabindex="-1" autofocus>${t}</h2><form method="dialog"><button class="mini">닫기</button></form></div>
+    <div class="docbd">${body}</div>`;
+  dl.onclick=e=>{ if(e.target===dl) dl.close(); };   // 바깥(backdrop)을 누르면 닫힘
+  dl.showModal(); dl.scrollTop=0;
+}
+/* 지도 앱으로 나가는 링크 — 위임 하나로 센다. 카카오 장소 상세(place.map.kakao.com)와 그 밖의 지도 열기를 가른다 */
+document.addEventListener("click",e=>{
+  const a=e.target.closest&&e.target.closest("a[href]"); if(!a) return;
+  const h=a.getAttribute("href")||"";
+  if(h.startsWith("https://place.map.kakao.com/")) track("kakao_place_click");
+  else if(/^https:\/\/(map\.kakao\.com|map\.naver\.com|www\.google\.com\/maps)/.test(h)) track("map_open");
+},true);
 /* 테마 — 기본은 밝게. 고른 값은 브라우저에 기억시킨다. */
 const theme=()=>document.documentElement.dataset.theme==="dark"?"dark":"light";
 function setTheme(v){
@@ -6188,15 +6535,16 @@ addEventListener("scroll",()=>{
 },{passive:true});
 /* 공유 링크로 열렸을 때 — ?r=<루트id>면 홈 대신 그 루트 상세부터 연다.
    stack이 비어 있으니 뒤로가기를 누르면 홈으로 간다(back()의 기본 동작). */
-{ const params=new URLSearchParams(location.search), shared=params.get("r"), event=params.get("event"), packed=sharedRouteFrom(params.get("share")||"");
-  if(packed){
-    if(!ROUTES.some(x=>x.id===packed.id)) ROUTES.unshift(packed);
-    const route=ROUTES.find(x=>x.id===packed.id); S.date=route.date||S.date; S.time=route.time||S.time; S.view="route"; S.routeId=packed.id;
-  }else if(shared && ROUTES.some(x=>x.id===shared)){ S.view="route"; S.routeId=shared;
+{ const params=new URLSearchParams(location.search), shared=params.get("r"), event=params.get("event");
+  if(shared && ROUTES.some(x=>x.id===shared)){ S.view="route"; S.routeId=shared; track("route_open",routeKind(ROUTES.find(x=>x.id===shared)));
   }else if(event&&EVENTS.some(x=>x.id===event)){ S.view="event"; S.eventId=event;
   }else if(params.has("events")){ S.view="events"; } }
 render();
 booted=true;
+/* 만든 루트 링크(?u=, 예전 ?share=)와 옮기기(#move=)는 압축 해제가 비동기라 화면을 먼저 띄운 뒤 연다 */
+{ const q=new URLSearchParams(location.search);
+  if(q.has("u")) openShared(q.get("u")); else if(q.has("share")) openShared(q.get("share"),1);
+  if(location.hash.startsWith("#move=")) openMove(location.hash.slice(6)); }
 /* 자동 수집 행사는 화면을 먼저 띄운 뒤 붙인다. 못 불러오면(file:// 포함) 정적 EVENTS만으로 그대로 동작 */
 fetch("events.json").then(r=>r.ok?r.json():null).then(d=>{
   if(!d||!Array.isArray(d.events)) return;
